@@ -6,6 +6,7 @@ app.use(express.json({ limit: '50kb' }));
 app.use(express.static('public'));
 const cache = new Map();
 const STOP = new Set('the a an of to why is was how did what in on for and it this that do does who'.split(' '));
+const MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 
 app.post('/api/analyze', async (req, res) => {
   try {
@@ -46,16 +47,27 @@ app.post('/api/ask', async (req, res) => {
     const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-      body: JSON.stringify({ model: 'llama-3.3-70b-versatile', temperature: 0.2, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Question: ${q || 'Give a briefing on ' + file}\n\nCommits:\n${ctx}` }] }),
+      body: JSON.stringify({
+        model: MODEL,
+        temperature: 0.2,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: sys },
+          { role: 'user', content: `Question: ${q || 'Give a briefing on ' + file}\n\nCommits:\n${ctx}` },
+        ],
+      }),
     });
-    if (!r.ok) throw new Error('LLM request failed (' + r.status + ')');
+    if (!r.ok) {
+      const detail = (await r.text()).slice(0, 150);
+      throw new Error(`LLM request failed (${r.status}) ${detail}`);
+    }
     const j = JSON.parse((await r.json()).choices[0].message.content);
     const ok = verifyShas(j.shas, hits.map((c) => c.sha));
     if (!ok.length) return res.json({ answer: "The history doesn't say clearly. No verifiable commits support an answer.", citations: [] });
     const citations = ok.map((s) => { const c = hits.find((h) => h.sha === s); return { sha: s, msg: c.msg, author: c.author, date: c.date }; });
     res.json({ answer: String(j.answer), citations });
   } catch (e) {
-    res.status(500).json({ error: String(e.message).slice(0, 200) });
+    res.status(500).json({ error: String(e.message).slice(0, 300) });
   }
 });
 
