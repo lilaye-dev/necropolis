@@ -1,0 +1,9 @@
+{
+  "name": "necropolis",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": { "start": "node server/index.js", "test": "node --test tests/verify.test.js" },
+  "dependencies": { "express": "^4.19.2" },
+  "devDependencies": { "fast-check": "^3.19.0" }
+}

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Necropolis - the memory of your codebase</title>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Karla:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--void:#0f1020;--crypt:#171a2e;--bone:#ece6d2;--mist:#8e93ad;--ecto:#5fd6c1;--ember:#ff8a3d;--blood:#d9304f}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:radial-gradient(1200px 700px at 30% -10%,#23274a,var(--void));color:var(--bone);font:16px/1.55 Karla,sans-serif}
+h1,h2{font-family:'IM Fell English',serif;font-weight:400;margin:0}
+#hero{max-width:720px;margin:12vh auto 0;padding:0 24px}
+#hero h1{font-size:clamp(40px,7vw,76px);line-height:1;letter-spacing:.01em}
+#hero p{color:var(--mist);max-width:52ch;margin:18px 0 28px}
+form{display:flex;gap:10px;flex-wrap:wrap}
+input[type=text]{flex:1 1 320px;background:var(--crypt);border:1px solid #2f3458;color:var(--bone);padding:14px 16px;font:inherit;border-radius:6px}
+button{background:var(--ecto);color:#08241f;border:0;padding:14px 20px;font:600 16px Karla;border-radius:6px;cursor:pointer}
+button.ghost{background:transparent;color:var(--bone);border:1px solid #3a4070}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+.ex{margin-top:14px;color:var(--mist);font-size:14px}.ex a{color:var(--ecto);cursor:pointer;margin-right:12px}
+#status{margin-top:18px;color:var(--ember);min-height:1.5em}
+#app{display:none;height:100%;grid-template-columns:1fr 380px}
+#app.on{display:grid}
+#mapwrap{position:relative;min-width:0}
+canvas{width:100%;height:100%;display:block}
+#legend{position:absolute;left:16px;bottom:14px;font-size:13px;color:var(--mist);background:#0f1020cc;padding:8px 12px;border-radius:6px}
+aside{background:var(--crypt);border-left:1px solid #2a2f52;padding:22px;overflow:auto}
+aside h2{font-size:26px}.meta{color:var(--mist);font-size:14px;margin:6px 0 14px;word-break:break-all}
+.stat{display:flex;justify-content:space-between;border-bottom:1px solid #2a2f52;padding:5px 0}
+#ans{margin-top:16px;white-space:pre-wrap}
+.chip{display:inline-block;background:#232850;border:1px solid #3a4070;border-radius:4px;padding:3px 8px;margin:4px 6px 0 0;font-size:13px;color:var(--ecto);text-decoration:none}
+.chip:hover{border-color:var(--ecto)}
+.ask{display:flex;gap:8px;margin-top:18px}.ask input{flex:1;padding:10px}.ask button{padding:10px 14px}
+label{font-size:14px;color:var(--mist);display:block;margin-top:8px}
+#haunt{margin:14px 0 0;padding:0;list-style:none;font-size:14px}#haunt li{padding:3px 0;color:var(--mist);cursor:pointer}#haunt li:hover{color:var(--bone)}
+@media(max-width:800px){#app.on{grid-template-columns:1fr;grid-template-rows:55% 45%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<section id="hero">
+<h1>Every codebase is a graveyard of decisions.</h1>
+<p>Paste a public GitHub repo. Necropolis maps where the risk lives, then the Archivist tells you why things are the way they are. Every claim links to the commit behind it.</p>
+<form id="f"><input id="url" type="text" placeholder="https://github.com/owner/repo" aria-label="Repository URL" required><button>Raise the map</button></form>
+<div class="ex">Try: <a data-u="https://github.com/sindresorhus/got">got</a><a data-u="https://github.com/expressjs/express">express</a><a data-u="https://github.com/lodash/lodash">lodash</a></div>
+<div id="status" role="status"></div>
+</section>
+<div id="app"><div id="mapwrap"><canvas id="c" aria-label="Map of repository files by risk"></canvas>
+<div id="legend">Size = how often changed. Teal = calm, ember = risky. Ghost = one person knows it.</div></div>
+<aside><h2 id="rt"></h2><div class="meta" id="rm"></div>
+<div id="info"><div class="meta">Click a file on the map. The Archivist will brief you.</div></div>
+<div class="ask"><input id="q" type="text" placeholder="Ask why something happened" aria-label="Question"><button id="go">Ask</button></div>
+<label><input type="checkbox" id="simple"> Explain it simply</label>
+<div id="ans"></div><div id="cites"></div>
+<h2 style="font-size:20px;margin-top:22px">Haunted files</h2><ul id="haunt"></ul></aside></div>
+<script>
+const $=id=>document.getElementById(id);let D,sel,rects=[];
+document.querySelectorAll('.ex a').forEach(a=>a.onclick=()=>{$('url').value=a.dataset.u;$('f').requestSubmit()});
+$('f').onsubmit=async e=>{e.preventDefault();$('status').textContent='Digging up the history... (large repos can take up to a minute)';
+ try{const r=await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repoUrl:$('url').value})});
+ const j=await r.json();if(!r.ok)throw new Error(j.error);D=j;start()}catch(err){$('status').textContent='Could not read that repo: '+err.message}};
+function start(){$('hero').style.display='none';$('app').classList.add('on');
+ $('rt').textContent=D.url.split('github.com/')[1];$('rm').textContent=D.total+' commits read, '+Object.keys(D.authors).length+' authors';
+ $('haunt').innerHTML='';D.files.filter(f=>f.haunted).slice(0,8).forEach(f=>{const li=document.createElement('li');li.textContent='\u{1F47B} '+f.path;li.onclick=()=>pick(f);$('haunt').appendChild(li)});
+ layout();draw()}
+function layout(){const c=$('c'),w=c.width=c.clientWidth*devicePixelRatio,h=c.height=c.clientHeight*devicePixelRatio;rects=[];
+ const dirs={};D.files.forEach(f=>{const d=f.path.includes('/')?f.path.split('/')[0]:'(root)';(dirs[d]=dirs[d]||[]).push(f)});
+ const dl=Object.entries(dirs).map(([n,fs])=>({n,fs,v:fs.reduce((a,f)=>a+Math.sqrt(f.commits),0)})).sort((a,b)=>b.v-a.v);
+ const tot=dl.reduce((a,d)=>a+d.v,0);let x=0;const pad=6*devicePixelRatio;
+ dl.forEach(d=>{const dw=d.v/tot*w;let y=0;d.fs.sort((a,b)=>b.commits-a.commits);const t=d.fs.reduce((a,f)=>a+Math.sqrt(f.commits),0);
+  d.fs.forEach(f=>{const fh=Math.sqrt(f.commits)/t*h;rects.push({f,x:x+pad/2,y:y+pad/2,w:dw-pad,h:fh-pad,d:d.n});y+=fh});x+=dw})}
+function col(r){const a=0.25+0.75*r;return r<.5?`rgba(95,214,193,${a})`:r<.75?`rgba(255,138,61,${a})`:`rgba(217,48,79,${a})`}
+function draw(){const c=$('c'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);const s=devicePixelRatio;
+ rects.forEach(r=>{g.save();g.shadowColor=col(r.f.risk);g.shadowBlur=(r.f===sel?28:r.f.risk*18)*s;g.fillStyle=col(r.f.risk);g.globalAlpha=.55;
+  g.fillRect(r.x,r.y,r.w,r.h);g.restore();g.lineWidth=(r.f===sel?3:1)*s;g.strokeStyle=r.f===sel?'#ece6d2':'#ffffff22';g.strokeRect(r.x,r.y,r.w,r.h);
+  if(r.w>60*s&&r.h>22*s){g.fillStyle='#ece6d2';g.font=`${12*s}px Karla`;g.fillText((r.f.haunted?'\u{1F47B} ':'')+r.f.path.split('/').pop(),r.x+6*s,r.y+16*s,r.w-10*s)}})}
+$('c').onclick=e=>{const b=$('c').getBoundingClientRect(),s=devicePixelRatio,x=(e.clientX-b.left)*s,y=(e.clientY-b.top)*s;
+ const r=rects.find(r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h);if(r)pick(r.f)};
+addEventListener('resize',()=>{if(D){layout();draw()}});
+function pick(f){sel=f;draw();$('info').innerHTML=`<h2 style="font-size:20px;word-break:break-all">${esc(f.path)}</h2>
+ <div class="stat"><span>Changed</span><b>${f.commits} times</b></div><div class="stat"><span>Bug-fix commits</span><b>${f.bugfixes}</b></div>
+ <div class="stat"><span>Main author</span><b>${esc(f.owner)} (${Math.round(f.soloShare*100)}%)</b></div>
+ <div class="stat"><span>Risk</span><b>${Math.round(f.risk*100)}/100</b></div>
+ ${f.haunted?'<div class="meta">Haunted: almost one person owns this file.</div>':''}`;ask('',f.path)}
+$('go').onclick=()=>ask($('q').value,sel&&sel.path);$('q').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
+async function ask(question,file){$('ans').textContent='The Archivist is reading the commits...';$('cites').innerHTML='';
+ try{const r=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:D.id,question,file,simple:$('simple').checked})});
+ const j=await r.json();if(!r.ok)throw new Error(j.error);$('ans').textContent=j.answer;
+ $('cites').innerHTML=j.citations.map(c=>`<a class="chip" target="_blank" rel="noopener" href="${D.url}/commit/${c.sha}" title="${esc(c.msg)}">${c.sha.slice(0,7)} ${esc(c.author)}</a>`).join('')}
+ catch(err){$('ans').textContent='The Archivist could not answer: '+err.message}}
+function esc(s){return String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
+</script></body></html>
